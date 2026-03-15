@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>mini — system status</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f0f0f;
+      color: #e8e8e8;
+      padding: 1.5rem 1rem 3rem;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: #fff;
+      margin-bottom: 0.25rem;
+    }
+
+    .subtitle {
+      font-size: 0.8rem;
+      color: #666;
+      margin-bottom: 2rem;
+    }
+
+    section { margin-bottom: 2rem; }
+
+    h2 {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: #555;
+      margin-bottom: 0.75rem;
+    }
+
+    .card {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+    }
+
+    /* Disk table */
+    .disk-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .disk-table thead th {
+      text-align: left;
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #555;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid #2a2a2a;
+    }
+    .disk-table thead th:not(:first-child) { text-align: right; }
+    .disk-table tbody td { padding: 0.55rem 0 0; }
+    .disk-table tbody td:not(:first-child) { text-align: right; }
+    .disk-table .source { color: #aaa; font-size: 0.78rem; word-break: break-all; }
+    .disk-table .mount { color: #fff; font-weight: 500; }
+
+    .bar-row td { padding-top: 0.35rem; padding-bottom: 0.55rem; border-bottom: 1px solid #222; }
+    .bar-row:last-child td { border-bottom: none; }
+    .bar-wrap { background: #2a2a2a; border-radius: 4px; height: 6px; width: 100%; margin-top: 2px; }
+    .bar-fill { height: 6px; border-radius: 4px; background: #3b82f6; transition: width 0.3s; }
+    .bar-fill.warn { background: #f59e0b; }
+    .bar-fill.danger { background: #ef4444; }
+
+    /* Stat grid */
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+    .stat-box {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 12px;
+      padding: 0.9rem 1rem;
+    }
+    .stat-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em; color: #555; margin-bottom: 0.3rem; }
+    .stat-value { font-size: 1.1rem; font-weight: 600; color: #fff; }
+    .stat-sub { font-size: 0.75rem; color: #666; margin-top: 0.15rem; }
+
+    .refresh-btn {
+      display: block;
+      width: 100%;
+      padding: 0.85rem;
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 12px;
+      color: #aaa;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+      transition: border-color 0.2s, color 0.2s;
+    }
+    .refresh-btn:hover { border-color: #3b82f6; color: #3b82f6; }
+
+    .pct-high { color: #ef4444 !important; }
+    .pct-warn { color: #f59e0b !important; }
+
+    /* Downloads table */
+    .file-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .file-table thead th {
+      text-align: left;
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #555;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid #2a2a2a;
+    }
+    .file-table thead th:last-child { text-align: right; }
+    .file-table tbody td { padding: 0.45rem 0; border-bottom: 1px solid #1f1f1f; color: #ccc; }
+    .file-table tbody tr:last-child td { border-bottom: none; }
+    .file-table .file-name { color: #e8e8e8; font-weight: 500; word-break: break-all; }
+    .file-table .file-name.is-dir { color: #60a5fa; }
+    .file-table .file-size { text-align: right; white-space: nowrap; color: #888; }
+    .dir-path { font-size: 0.72rem; color: #444; margin-bottom: 0.6rem; font-family: monospace; word-break: break-all; }
+  </style>
+</head>
+<body>
+
+  <h1>mini</h1>
+  <p class="subtitle">system status</p>
+
+  <!-- Disk -->
+  <section>
+    <h2>Disk Usage</h2>
+    <div class="card">
+      {% if stats.disk %}
+        <table class="disk-table">
+          <thead>
+            <tr>
+              <th>Mount</th>
+              <th>Size</th>
+              <th>Used</th>
+              <th>Avail</th>
+              <th>Use%</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in stats.disk %}
+              {% set pct_str = row.get('Use%', row.get('PCENT', '0%')) %}
+              {% set pct = pct_str.replace('%','') | int %}
+              {% set bar_class = 'danger' if pct >= 90 else ('warn' if pct >= 75 else '') %}
+              {% set pct_class = 'pct-high' if pct >= 90 else ('pct-warn' if pct >= 75 else '') %}
+              <tr>
+                <td>
+                  <div class="mount">{{ row.get('SOURCE', row.get('Filesystem', '?')) }}</div>
+                </td>
+                <td>{{ row.get('SIZE', row.get('Size', '?')) }}</td>
+                <td>{{ row.get('USED', row.get('Used', '?')) }}</td>
+                <td>{{ row.get('AVAIL', row.get('Avail', '?')) }}</td>
+                <td class="{{ pct_class }}"><strong>{{ pct_str }}</strong></td>
+              </tr>
+              <tr class="bar-row">
+                <td colspan="5">
+                  <div class="bar-wrap">
+                    <div class="bar-fill {{ bar_class }}" style="width: {{ [pct, 100] | min }}%"></div>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p style="color:#666; font-size:0.85rem;">No disk data available.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Downloads -->
+  <section>
+    <h2>Downloads</h2>
+    <div class="card">
+      <div class="dir-path">{{ stats.downloads_dir }}</div>
+      {% if stats.downloads %}
+        <table class="file-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Size</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for f in stats.downloads %}
+              <tr>
+                <td class="file-name {{ 'is-dir' if f.is_dir else '' }}">{{ '📁 ' if f.is_dir else '' }}{{ f.name }}</td>
+                <td class="file-size">{{ f.size }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p style="color:#666; font-size:0.85rem;">No files found.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Memory & Uptime -->
+  <section>
+    <h2>System</h2>
+    <div class="stat-grid">
+      <div class="stat-box">
+        <div class="stat-label">Memory Used</div>
+        <div class="stat-value">{{ stats.mem.used or '—' }}</div>
+        <div class="stat-sub">of {{ stats.mem.total or '—' }} &nbsp;·&nbsp; {{ stats.mem.available or '—' }} free</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Uptime</div>
+        <div class="stat-value" style="font-size:0.95rem; line-height:1.4">{{ stats.uptime or '—' }}</div>
+      </div>
+      {% if stats.temp %}
+      <div class="stat-box">
+        <div class="stat-label">CPU Temp</div>
+        <div class="stat-value">{{ stats.temp }}</div>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <a class="refresh-btn" href="/">↻ Refresh</a>
+
+</body>
+</html>
