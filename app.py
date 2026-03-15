@@ -1,7 +1,7 @@
 import glob
 import os
 import subprocess
-from flask import Flask, render_template
+from flask import Flask, render_template, request, redirect, url_for
 
 app = Flask(__name__)
 
@@ -66,6 +66,7 @@ def get_stats():
                     size, path = parts
                     downloads.append({
                         "name": os.path.basename(path),
+                        "path": path,
                         "size": size,
                         "is_dir": os.path.isdir(path),
                     })
@@ -77,6 +78,19 @@ def get_stats():
 def index():
     stats = get_stats()
     return render_template("index.html", stats=stats)
+
+
+@app.route("/delete", methods=["POST"])
+def delete_file():
+    path = request.form.get("path", "")
+    # Resolve to canonical paths to prevent traversal attacks
+    real_path = os.path.realpath(os.path.abspath(path))
+    real_downloads = os.path.realpath(os.path.abspath(DOWNLOADS_DIR))
+    # Only allow deletion of direct children of DOWNLOADS_DIR
+    if not real_path.startswith(real_downloads + os.sep) or real_path == real_downloads:
+        return "Forbidden", 403
+    subprocess.run(["rm", "-rf", "--", real_path], timeout=30)
+    return redirect(url_for("index"))
 
 
 if __name__ == "__main__":
